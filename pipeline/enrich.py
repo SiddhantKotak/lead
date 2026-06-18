@@ -21,8 +21,9 @@ import os
 import re
 import httpx
 
-from .scorecard import Contact, rank
+from .scorecard import Contact, rank, score_contact
 from .apify_client import run_actor
+from .activity import fetch_activity_days
 
 SEARCH_ACTOR = "harvestapi~linkedin-profile-search"
 
@@ -96,7 +97,8 @@ def _best_email(p: dict) -> dict:
     return {"email": None, "status": None, "catch_all": None, "quality": None, "source": None}
 
 
-def discover_contacts(company: str, max_items: int = 8, us_only: bool = True) -> dict:
+def discover_contacts(company: str, max_items: int = 8, us_only: bool = True,
+                      with_activity: bool = True) -> dict:
     """Search LinkedIn by company + target titles; return scored candidates
     (strict-title-filtered) with their best email attached."""
     if not os.getenv("APIFY_TOKEN"):
@@ -135,7 +137,19 @@ def discover_contacts(company: str, max_items: int = 8, us_only: bool = True) ->
         return {"scored": [], "emails": {},
                 "flag": f"{len(profiles)} profiles found but none matched target titles (US)"}
 
-    return {"scored": rank(contacts), "emails": emails, "flag": None}
+    scored = rank(contacts)
+
+    # Activity-recency (4th signal): scrape posts for the TOP contact only — one
+    # posts-actor run per company — then re-score it with the full 4 signals.
+    # (Activity only adds points, so the top contact stays top; a re-sort is safe.)
+    if with_activity and scored:
+        days = fetch_activity_days(scored[0].contact.profile_url)
+        if days is not None:
+            scored[0].contact.days_since_activity = days
+            scored[0] = score_contact(scored[0].contact)
+            scored.sort(key=lambda r: r.score, reverse=True)
+
+    return {"scored": scored, "emails": emails, "flag": None}
 
 
 # ── Email validation ─────────────────────────────────────────────────────────

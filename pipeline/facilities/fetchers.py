@@ -21,7 +21,7 @@ except Exception:
     pass
 
 from ..web import fetch_static, fetch_rendered
-from .sources import sec_edgar, ats_jobs, careers_render, locations_page, workday
+from .sources import sec_edgar, ats_jobs, careers_render, locations_page, workday, adp
 
 SEC_UA = {"User-Agent": "FreightLeadResearch contact@example.com"}
 
@@ -138,6 +138,27 @@ def _workday(html, careers_url):
     return workday.normalize_postings(postings) if postings else None
 
 
+def _adp(html, careers_url):
+    # find the ADP cid (UUID) — on the careers page, or after the stale-link redirect
+    cid = adp.extract_adp_cid(html)
+    if not cid:
+        m = re.search(r"https?://workforcenow\.adp\.com/[^\s\"'<>]+", html or "")
+        if not m:
+            return None
+        rendered = fetch_rendered(m.group(0).replace("&amp;", "&")) or ""
+        cid = adp.extract_adp_cid(rendered)
+    if not cid:
+        return None
+    api = ("https://workforcenow.adp.com/mascsr/default/careercenter/public/events/"
+           f"staffing/v1/job-requisitions?cid={cid}&timeZoneOffset=0&$top=100")
+    r = httpx.get(api, headers={"User-Agent": "Mozilla/5.0",
+                                "Accept": "application/json"}, timeout=30)
+    if r.status_code != 200:
+        return None
+    reqs = r.json().get("jobRequisitions", [])
+    return adp.parse_adp_requisitions(reqs) if reqs else None
+
+
 def _lever(html):
     m = re.search(r"jobs\.lever\.co/([a-z0-9_-]+)", html, re.I)
     if not m:
@@ -157,9 +178,9 @@ def fetch_jobs(company: str, base_url: str, careers_url: str | None = None):
         status, html = fetch_static(url)
         if status != 200 or not html:
             html = fetch_rendered(url) or ""
-        # structured ATS first (Greenhouse / Lever / Workday)
+        # structured ATS first (Greenhouse / Lever / Workday / ADP)
         for adapter in (lambda: _greenhouse(html, url), lambda: _lever(html),
-                        lambda: _workday(html, url)):
+                        lambda: _workday(html, url), lambda: _adp(html, url)):
             try:
                 postings = adapter()
             except Exception:

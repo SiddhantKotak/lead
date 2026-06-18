@@ -84,12 +84,17 @@ good as the LinkedIn data feeding it. I tested several Apify actors — the chea
 "unverified," no usable signals), which is exactly the decayed data the scorecard
 exists to reject. The one that works (harvestapi) returns real profiles with
 **photo, connection count, full role text, and a validated email** in one call.
-The one signal it does NOT return is **activity recency** — that needs a separate
-per-profile posts scrape. So in this trial the score runs on 3 of your 4 signals
-(photo + connections + keywords) and **honestly flags activity as "unknown"**
-rather than faking it. Consequence to know: without the activity signal the
-maximum score is capped in the Medium band — adding the posts scrape unlocks the
-full High/Medium/Low spread. That's a deliberate cost choice, not an oversight.
+
+**All four signals now run on real data.** Activity recency comes from a second
+actor (the harvestapi **posts scraper**) that pulls the contact's recent posts; the
+most-recent post date becomes the activity score. This is the single most important
+signal for your data-decay problem, and it works exactly as you'd want — for
+example, one Conagra contact with 949 connections and the right title scored only
+**Medium** because his last post was **594 days ago (stale)**. A naive name-match
+would have called him "confirmed"; the activity signal caught that he's gone quiet.
+A recently-active contact with photo + 500+ connections + freight keywords reaches
+**High (8)**. (To control cost we scrape activity for the top contact per company;
+at production scale we'd scrape the top few before final ranking.)
 
 ## 4. Phone numbers — how I know a number is right, and a better way
 
