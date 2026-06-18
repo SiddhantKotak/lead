@@ -23,7 +23,7 @@ except Exception:
 from .resolve import resolve
 from .company_info import get_description
 from .phones import scrape_corporate_phone
-from .facilities import scrape_facilities
+from .facilities.engine import get_facilities
 from .enrich import discover_contacts, validate_email_zerobounce, find_email_hunter
 
 # ZeroBounce credit budget for the whole run (only ~5 on the free key).
@@ -94,16 +94,15 @@ def process(company: str) -> dict:
     if p["flag"]:
         flags.append(f"Phone: {p['flag']}")
 
-    # 4. facilities (own-site: locations + careers)
-    f = scrape_facilities(base)
-    facs = f.unique()
-    if facs:
-        row["Facility Locations (City, ST, type)"] = fmt_facilities(facs)
-        src = "Facilities: scraped company locations/careers pages"
-        if f.ats:
-            src += f" (ATS: {f.ats})"
-        sources.append(src)
-    for fl in f.flags:
+    # 4. facilities (tiered union: SEC 10-K + job-mining, then locations fallback)
+    fr = get_facilities(company, base)
+    if fr.facilities:
+        row["Facility Locations (City, ST, type)"] = " | ".join(
+            f"{x.city}, {x.state} ({x.type})" for x in fr.facilities)
+        sources.append("Facilities: " + "; ".join(
+            f"{x.city} {x.state} [{'+'.join(x.sources)}, {x.confidence}]"
+            for x in fr.facilities))
+    for fl in fr.flags:
         flags.append(f"Facilities: {fl}")
 
     # 5. contacts + scorecard (LinkedIn via harvestapi)
