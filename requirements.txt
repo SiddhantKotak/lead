@@ -1,0 +1,10 @@
+httpx
+requests
+beautifulsoup4
+lxml
+selectolax
+openpyxl
+pandas
+playwright
+phonenumbers
+python-dotenv
